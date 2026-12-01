@@ -1,4 +1,4 @@
-// Builds lgkm.org/guides/ from guides/ into public/guides/.
+// Builds lgkm.org/guides/ from guides/ into public/guides/, with search.json for lgkm.org/search/.
 // Usage: node tools/build.mjs          writes the pages
 //        node tools/build.mjs --check  fails if public/guides/ differs from a fresh build (CI runs this)
 // guides/series.json lists each series and its guides in order. A guide is written when guides/<series>/<nn>-<slug>.md
@@ -232,11 +232,35 @@ ${items}
   return page({ title: "Guides · lgkm.org", description: "How-to guides on seeing, understanding and controlling IT and security, with free tools and a lab you can run.", depth: 1, body, canonical: "/guides/" });
 }
 
+// The search index for lgkm.org/search/ (served by sbennito/lgkm-site), which fetches ../guides/search.json and searches it
+// in the reader's browser alongside the rest of the site. Only written guides and series with one are listed, so a search
+// never leads to an empty page. An entry is { k: kind, t: title, u: path from the site root, s: summary, x: plain text }.
+const plain = (md) => md.replace(/\r\n/g, "\n")
+  .replace(/^\|(?![-| :]+\|$)(.*)\|$/gm, (_, row) => row.split("|").map((c) => c.trim()).join(", ") + ".")
+  .replace(/^\{(?:picture|figure):[^}]*\}$/gm, "")
+  .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+  .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+  .replace(/^(?:#{1,6} |[-*] |\d+\. |> |```.*$|\|[-| :]+\|$)/gm, "")
+  .replace(/[*`|]/g, "")
+  .replace(/\s+/g, " ").trim();
+
+function searchIndex(series) {
+  const items = [];
+  for (const s of series.filter((x) => x.guides.some((g) => g.written))) {
+    items.push({ k: "Guides", t: `${s.label}: the series`, u: `/guides/${s.id}/`, s: s.summary, x: s.guides.filter((g) => g.written).map((g) => g.title).join(". ") });
+    for (const g of s.guides.filter((x) => x.written)) {
+      items.push({ k: `Guide · ${s.label}`, t: g.title, u: `/guides/${s.id}/${g.slug}/`, s: g.summary, x: `${TOPICS[g.topic]}. ${g.eli5} ${plain(g.body)}` });
+    }
+  }
+  return JSON.stringify({ items }) + "\n";
+}
+
 function build() {
   const series = load();
   const files = new Map();
   files.set("index.html", indexPage(series));
   files.set("assets/guides.css", CSS);
+  files.set("search.json", searchIndex(series));
   files.set("assets/tokens.css", readFileSync(join(ROOT, "site", "tokens.css"), "utf8"));
   files.set("assets/lg.css", readFileSync(join(ROOT, "site", "lg.css"), "utf8"));
   for (const s of series.filter((x) => x.guides.some((g) => g.written))) {
